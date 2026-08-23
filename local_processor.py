@@ -323,11 +323,26 @@ async def _process_audio_file_inner(audio_path, engine, vad, speaker_mgr, pinyin
             if _events:
                 for _idx, (_seg_audio, _seg_time, _seg_dur, _vadi) in enumerate(raw_segments):
                     _seg_end = _seg_time + _seg_dur
-                    _music_time = 0.0
+                    _sing_time = _music_time = _speech_time = 0.0
                     for (_es, _ee), _etype in _events.items():
-                        if _etype in ('singing', 'music'):
-                            _music_time += max(0.0, min(_seg_end, _ee) - max(_seg_time, _es))
-                    if _seg_dur > 0 and _music_time / _seg_dur > 0.65:
+                        _ov = max(0.0, min(_seg_end, _ee) - max(_seg_time, _es))
+                        if _etype == 'singing':
+                            _sing_time += _ov
+                        elif _etype == 'music':
+                            _music_time += _ov
+                        elif _etype == 'speech':
+                            _speech_time += _ov
+                    if _seg_dur <= 0:
+                        continue
+                    _sing_ratio = _sing_time / _seg_dur
+                    _music_ratio = _music_time / _seg_dur
+                    _speech_ratio = _speech_time / _seg_dur
+                    # 唱歌段：人声被 AED 标为 singing 占比高（原唱/唱歌场景）→ Music ♪
+                    if _sing_ratio > 0.3:
+                        _music_seg_flags[_idx] = True
+                    # 纯音乐段：music 占比高且几乎无语音（间奏/BGM 段落）→ Music ♪
+                    # 注意：说话+背景音乐并存时 speech/music 同时存在，不误伤（speech_ratio 高）
+                    elif _music_ratio > 0.65 and _speech_ratio < 0.2:
                         _music_seg_flags[_idx] = True
                 if _music_seg_flags:
                     _log(f"[LOCAL] FireRedVAD 音乐/唱歌段检测: {len(_music_seg_flags)} 段标记为 Music ♪"
